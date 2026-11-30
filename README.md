@@ -4,7 +4,7 @@
   <img src="static/icons/dark/icon.svg" width="96" alt="Groly" />
 </p>
 
-Groly is a self-hosted app for **grocery lists, recipes, meal planning, and health and nutrition tracking**. The mobile interface puts navigation and main actions at the bottom of the screen, within thumb reach, so you can quickly add and check off shopping items.
+Groly is a self-hosted app for **grocery lists, checklists, recipes, meal planning, and health and nutrition tracking**. The mobile interface puts navigation and main actions at the bottom of the screen, within thumb reach, so you can quickly add and check off shopping items.
 
 Shopping lists work **offline** and sync automatically when you reconnect. You can also share lists with other users to shop together, with changes synced in real time.
 
@@ -18,7 +18,7 @@ See the [deployment guides](#deployment) for Docker Compose, Unraid, Synology, T
 
 ## Features
 
-### Shopping Lists
+### Shopping Lists & Checklists
 
 <table align="center">
   <thead>
@@ -26,6 +26,7 @@ See the [deployment guides](#deployment) for Docker Compose, Unraid, Synology, T
       <th align="center">Overview</th>
       <th align="center">Shopping list</th>
       <th align="center">Favourites</th>
+      <th align="center">Checklists</th>
     </tr>
   </thead>
   <tbody>
@@ -33,30 +34,27 @@ See the [deployment guides](#deployment) for Docker Compose, Unraid, Synology, T
       <td align="center"><img src="docs/screenshots/Shopping List overview.png" width="180" alt="Shopping lists and a packing checklist with its completion progress" /></td>
       <td align="center"><img src="docs/screenshots/Shopping List.png" width="180" alt="Shopping list with categorized items" /></td>
       <td align="center"><img src="docs/screenshots/Shopping List Favorites.png" width="180" alt="Favourite items ready to add to a shopping list" /></td>
+      <td align="center"><img src="docs/screenshots/Checklist.png" width="180" alt="Weekend packing checklist with sections, notes, and completed tasks" /></td>
     </tr>
   </tbody>
 </table>
 
-Shared, offline-first shopping lists with real-time sync, smart suggestions, barcode scanning, and automatic categorization. Use checklists to organize and track tasks together.
+Share shopping lists, shop offline, and sync changes in real time when online. Use shared checklists to organize tasks into sections, add notes and reminders, and track progress together.
 
 <details>
-<summary><strong>Show all shopping-list features</strong></summary>
-
-<p align="center">
-  <img src="docs/screenshots/Checklist.png" width="180" alt="Weekend packing checklist with sections, notes, and completed tasks" />
-</p>
+<summary><strong>Show all list features</strong></summary>
 
 #### Features
 
-- **Checklists** – Create shared checklists with sections, entry notes, and one-time reminders. See your progress as you check off tasks.
-- **Shared lists** – Share lists with other users; changes sync in real time via Server-Sent Events.
+- **Shared lists** – Share lists with other users. Changes sync in real time via Server-Sent Events.
 - **Offline-first** – Add, check off, edit, and delete items without internet. Changes sync automatically when back online.
-- **Barcode scan** – Scan product barcodes with your camera to add items directly to your list (iOS and Android). Uses the native [BarcodeDetector API](https://developer.mozilla.org/en-US/docs/Web/API/BarcodeDetector) where available (Chrome/Android) with [ZBar WASM](https://github.com/undecaf/zbar-wasm) as a fallback for iOS and Firefox. Product names are looked up via [Open Food Facts](https://world.openfoodfacts.org/), [Open Products Facts](https://world.openproductsfacts.org/), and [Open Beauty Facts](https://world.openbeautyfacts.org/) — open, community-maintained product databases covering food, household, and personal care items. No API key required. Lookups are routed through your server (user IPs are not exposed) and cached persistently in SQLite. An offline indicator is shown in the scanner when there is no internet connection.
-- **Category sorting** – Items are automatically assigned a category based on keyword matching (e.g. "milk" → Dairy, "apple" → Fruit & Vegetables). The display order of categories can be customized in Settings to match your supermarket layout — globally or individually per list. Users can also override the category of any single item.
+- **Checklists** – Create shared checklists with sections, entry notes, and one-time reminders. See your progress as you check off tasks.
+- **Barcode scanning** – Scan product barcodes with your camera to add items directly to your list (iOS and Android). Uses the native [BarcodeDetector API](https://developer.mozilla.org/en-US/docs/Web/API/BarcodeDetector) where available (Chrome/Android) with [ZBar WASM](https://github.com/undecaf/zbar-wasm) as a fallback for iOS and Firefox. Product names are looked up via [Open Food Facts](https://world.openfoodfacts.org/), [Open Products Facts](https://world.openproductsfacts.org/), and [Open Beauty Facts](https://world.openbeautyfacts.org/) — open, community-maintained product databases covering food, household, and personal care items. No API key required. Lookups are routed through your server (user IPs are not exposed) and cached persistently in SQLite. An offline indicator is shown in the scanner when there is no internet connection.
 - **Quick entry** – Add multiple items at once by separating them with commas — e.g. `2x Milk, 500g Ground beef, Bread`. Quantities at the start of each item are recognized automatically.
 - **Smart suggestions** – When adding items, previously used item names are suggested. Suggestions are tracked per user in a dedicated history table and ranked by usage frequency. Suggestion history is retained for 6 months after last use.
-- **Swipe to peek** – Swipe left or right on any item tile whose name is truncated to reveal the full name in an overlay, without accidentally checking it off.
 - **Favourites** – Long-press an item and tap the star next to the quantity field to save it as a favourite. Favourited items are marked with a small green dot on their tile (can be turned off in Settings → Display). Open the favourites panel via + → Favourites to quickly re-add them to any list, sorted by category. Long-press a favourite card to remove it.
+- **Category sorting** – Items are automatically assigned a category based on keyword matching (e.g. "milk" → Dairy, "apple" → Fruit & Vegetables). The display order of categories can be customized in Settings to match your supermarket layout — globally or individually per list. Users can also override the category of any single item.
+- **Swipe to peek** – Swipe left or right on any item tile whose name is truncated to reveal the full name in an overlay, without accidentally checking it off.
 
 </details>
 
