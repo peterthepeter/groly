@@ -17,6 +17,7 @@ interface OfflineList extends AccountCache {
 	kind?: ListKind;
 	totalCount?: number;
 	checklistItemsCached?: boolean;
+	moveCountsConfirmedAt?: number;
 	checklistSections?: ChecklistSection[] | null;
 	defaultSectionId?: string | null;
 	userPermission?: 'owner' | 'write' | 'read';
@@ -34,6 +35,7 @@ interface OfflineItem extends AccountCache {
 	isChecked: boolean;
 	checkedAt: number | null;
 	categoryOverride: string | null;
+	createdByUsername?: string | null;
 	sectionId?: string | null;
 	checklistPosition?: number | null;
 	checklistNote?: string | null;
@@ -54,6 +56,7 @@ interface PendingMutation {
 		| 'manage_checklist'
 		| 'create_item'
 		| 'update_item'
+		| 'move_item'
 		| 'delete_item'
 		| 'create_supplement_log'
 		| 'delete_supplement_log'

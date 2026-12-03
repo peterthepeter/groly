@@ -295,7 +295,7 @@ describe('local-first item creation', () => {
 		vi.stubGlobal('fetch', vi.fn(async (_url, options) => {
 			const body = JSON.parse(options.body);
 			if (++requests === 1) throw new TypeError('Response lost after commit');
-			if (body.clientUpdatedAt === 100) return jsonResponse({ current: { isChecked: true, updatedAt: 200 } }, 409);
+			if (body.clientUpdatedAt === 100) return jsonResponse({ current: { listId: 'list-1', isChecked: true, updatedAt: 200 } }, 409);
 			expect(body).toMatchObject({ name: 'Hafermilch', clientUpdatedAt: 200 });
 			return jsonResponse({ ok: true, updatedAt: 201 });
 		}));

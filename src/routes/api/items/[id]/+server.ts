@@ -30,7 +30,8 @@ export const PUT: RequestHandler = async (event) => {
 	const body = await event.request.json();
 
 	// Konfliktprüfung: Item wurde server-seitig geändert seit letztem Client-Stand
-	if (body.clientUpdatedAt !== undefined && item.updatedAt > body.clientUpdatedAt) {
+	if ((body.listId !== undefined && item.listId !== body.listId) ||
+		(body.clientUpdatedAt !== undefined && item.updatedAt > body.clientUpdatedAt)) {
 		const reminder = list.kind === 'checklist' ? db.select().from(checklistReminders)
 			.where(and(eq(checklistReminders.itemId, item.id), eq(checklistReminders.userId, user!.id))).get() : undefined;
 		return Response.json({ error: 'Konflikt', current: { ...item, remindAt: reminder?.dueAt ?? null, reminderStatus: reminder?.status ?? null } }, { status: 409 });
@@ -70,7 +71,7 @@ export const PUT: RequestHandler = async (event) => {
 	}
 	const dueAt = body.remindAt;
 	const checked = body.isChecked ?? item.isChecked;
-	const updatedAt = checklist ? Math.max(Date.now(), item.updatedAt + 1) : ts;
+	const updatedAt = Math.max(checklist ? Date.now() : ts, item.updatedAt + 1);
 	updates.updatedAt = updatedAt;
 	if (dueAt !== undefined && (!checklist || (dueAt !== null &&
 		(!Number.isSafeInteger(dueAt) || dueAt <= 0 || dueAt > 8.64e15 || checked)))) {
@@ -115,6 +116,8 @@ export const DELETE: RequestHandler = async (event) => {
 	if (!writable) return Response.json({ error: 'Nicht gefunden' }, { status: 404 });
 
 	const { item } = writable;
+	const expectedListId = event.url.searchParams.get('listId');
+	if (expectedListId !== null && expectedListId !== item.listId) return Response.json({ error: 'Item moved' }, { status: 409 });
 	const ts = now();
 	db.transaction(tx => {
 		tx.delete(items).where(eq(items.id, item.id)).run();

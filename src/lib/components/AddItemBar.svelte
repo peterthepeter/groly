@@ -4,7 +4,7 @@
 	import { t } from '#lib/i18n.svelte';
 	import SettingsToggleRow from './SettingsToggleRow.svelte';
 	import { generateClientId } from '#lib/sync/manager';
-	import { CHECKLIST_NOTE_LIMIT, CHECKLIST_SECTION_LIMIT, CHECKLIST_SECTION_NAME_LIMIT, type ChecklistSectionChoice, type ChecklistSection } from '#lib/checklists';
+	import { CHECKLIST_NOTE_LIMIT, CHECKLIST_SECTION_LIMIT, CHECKLIST_SECTION_NAME_LIMIT, resolveChecklistSection, type ChecklistSectionChoice, type ChecklistSection } from '#lib/checklists';
 	import { watchVisualViewportBottomOffset } from '#lib/visualViewport';
 	import { getCategoryForItem, getCategoryKey, CATEGORIES } from '#lib/categories';
 	import BarcodeScanner from './BarcodeScanner.svelte';
@@ -16,7 +16,7 @@
 	let { onAdd, onClose, checklist, suggestions = [], onSearchSuggestions = null, autoOpenScanner = false, autoOpenFavorites = false, favorites = [], activeItemNames = new Set<string>(), onRemoveFavorite = null, onAddFavorite = null, onEditFavorite = null }: {
 		onAdd: (name: string, quantityInfo: string, favoriteCategoryOverride?: string | null, sectionId?: string | null, choice?: ChecklistSectionChoice, checklistNote?: string | null) => Promise<void>;
 		onClose: () => void;
-		checklist?: { onSetDefault: (section: string | null) => Promise<void>; canManageSections: boolean; sections: ChecklistSection[]; defaultSectionId: string | null };
+		checklist?: { onSetDefault: (section: string | null) => Promise<void>; canManageSections: boolean; sections: ChecklistSection[]; defaultSectionId: string | null; lastSectionId: string | null };
 		suggestions?: string[];
 		onSearchSuggestions?: ((query: string, signal: AbortSignal) => Promise<string[]>) | null;
 		autoOpenScanner?: boolean;
@@ -57,14 +57,16 @@
 		setDefault = false;
 		if (value === newSectionOption) draftSectionId = generateClientId();
 	}
+	const initialSectionId = $derived(checklist ? resolveChecklistSection(checklist.sections, checklist.defaultSectionId, checklist.lastSectionId) : '');
+	const sectionId = $derived(creatingSection ? newSectionOption :
+		sectionChoice === '' || checklist?.sections.some(section => section.id === sectionChoice) ? sectionChoice! : initialSectionId);
 	const sectionOptions = $derived([
 		{ value: '', label: t.checklist_no_section },
 		...(checklist?.sections ?? []).map(section => ({ value: section.id, label: section.name })),
 		...(checklist?.canManageSections && checklist.sections.length < CHECKLIST_SECTION_LIMIT ? [{ value: newSectionOption, label: t.checklist_new_section }] : []),
-		...(checklist?.canManageSections && !creatingSection && sectionChoice !== undefined && sectionChoice !== (checklist.defaultSectionId ?? '')
+		...(checklist?.canManageSections && !creatingSection && sectionId !== (checklist.defaultSectionId ?? '')
 			? [{ value: ':default', label: t.checklist_set_default }] : [])
 	]);
-	const sectionId = $derived(sectionOptions.find(option => option.value === (sectionChoice ?? checklist?.defaultSectionId))?.value ?? '');
 	let nameInput = $state<HTMLInputElement | undefined>(undefined);
 	function isChecklistInputFocused() {
 		const focused = document.activeElement;

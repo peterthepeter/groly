@@ -2,15 +2,17 @@
 	import { t } from '#lib/i18n.svelte';
 	import { MANUAL_CATEGORIES, CATEGORY_LABELS, getCategoryForItem } from '#lib/categories';
 	import ItemEditSheet from './ItemEditSheet.svelte';
+	import SettingsSelectRow from './SettingsSelectRow.svelte';
 	import { userSettings } from '#lib/userSettings.svelte';
 
-	let { item = null, onSave, onClose, onDelete = null, isFavorite = false, onToggleFavorite = null, title, deleteLabel, saving = false, error = null }: {
+	let { item = null, onSave, onClose, onDelete = null, isFavorite = false, onToggleFavorite = null, title, deleteLabel, saving = false, error = null, listSelection }: {
 		title?: string;
 		deleteLabel?: string;
 		saving?: boolean;
 		error?: string | null;
 		item?: { name: string; quantityInfo: string | null; categoryOverride?: string | null } | null;
-		onSave: (name: string, quantityInfo: string, categoryOverride: string | null, categoryPickerUsed: boolean) => void;
+		listSelection?: { id: string; options: { value: string; label: string }[] };
+		onSave: (name: string, quantityInfo: string, categoryOverride: string | null, categoryPickerUsed: boolean, targetListId?: string) => void;
 		onClose: () => void;
 		onDelete?: (() => void) | null;
 		isFavorite?: boolean;
@@ -29,6 +31,9 @@
 	let categoryOverride = $state<string | null>(item?.categoryOverride ?? null);
 	let categoryPickerUsed = $state(false);
 	let categoryOpen = $state(false);
+	let destination = $state<{ value: string; label: string }>();
+	const listOptions = $derived(listSelection && destination && !listSelection.options.some(option => option.value === destination?.value)
+		? [...listSelection.options, destination] : listSelection?.options ?? []);
 
 	const lang = $derived(userSettings.lang === 'en' ? 'en' : 'de');
 	const effectiveCategory = $derived(getCategoryForItem(name || item?.name || '', categoryOverride));
@@ -61,10 +66,11 @@
 	saveLabel={item ? t.item_save : t.add}
 	saveDisabled={!name.trim() || saving}
 	{onClose}
+	busy={saving}
 	{error}
 	{deleteLabel}
 	onDelete={item ? onDelete : null}
-	onSave={() => name.trim() && onSave(name.trim(), quantityInfo.trim(), categoryOverride, categoryPickerUsed)}
+	onSave={() => name.trim() && onSave(name.trim(), quantityInfo.trim(), categoryOverride, categoryPickerUsed, destination?.value)}
 	isFavorite={favState}
 	onToggleFavorite={onToggleFavorite ? () => {
 		favState = !favState;
@@ -72,6 +78,18 @@
 	} : null}
 >
 	{#snippet fields()}
+		{#if listSelection}
+			{#if listOptions.length > 1}
+				<SettingsSelectRow label={t.item_list_label} value={destination?.value ?? listSelection.id} options={listOptions}
+					onchange={value => destination = listOptions.find(option => option.value === value)} />
+			{:else}
+				<div class="flex min-h-11 items-center justify-between gap-3 px-5 py-2 text-sm" style="color: var(--color-on-surface)">
+					<span class="font-medium">{t.item_list_label}</span>
+					<span class="max-w-[54%] wrap-anywhere" style="color: var(--color-on-surface-variant)">{listOptions[0]?.label}</span>
+				</div>
+			{/if}
+			<div class="h-px mx-4" style="background-color: var(--color-outline-variant)"></div>
+		{/if}
 		<!-- Kategorie-Picker -->
 		<button
 			onclick={() => categoryOpen = !categoryOpen}

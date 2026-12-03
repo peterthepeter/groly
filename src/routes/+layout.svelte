@@ -1,8 +1,10 @@
 <script lang="ts">
 	import '../app.css';
 	import { onMount, untrack } from 'svelte';
-	import { initLanguage, currentLang } from '#lib/i18n.svelte';
-	import { dispatch } from '#lib/sseStore.svelte';
+	import { initLanguage, currentLang, t } from '#lib/i18n.svelte';
+	import { dispatch, on } from '#lib/sseStore.svelte';
+	import type { ItemMoveFailure, ItemMoveListCounts } from '#lib/itemMoves';
+	import type { OfflineItem } from '#lib/sync/db';
 	import { initUpdateDetection, checkForUpdate } from '#lib/stores/pwa.svelte';
 	import { initResumeOrchestrator } from '#lib/resumeOrchestrator';
 	import { afterNavigate, onNavigate } from '$app/navigation';
@@ -13,7 +15,7 @@
 	import { browser } from '$app/env';
 	import { userSettings } from '#lib/userSettings.svelte';
 	import { installApiFetchTimeout } from '#lib/apiTimeout';
-	import { initSync } from '#lib/sync/manager';
+	import { cacheItemsData, cacheListActivity, deleteOfflineItem, initSync } from '#lib/sync/manager';
 	import { setServiceWorkerAccount, syncDevicePush, watchDeviceLogout } from '#lib/deviceSession';
 
 	// Früh genug, dass es vor den ersten Seiten-Loadern greift (Layout-Script läuft
@@ -23,11 +25,22 @@
 
 	let whatsNewOpen = $state(false);
 	let signedOutInOtherTab = $state(false);
+	let moveFailure = $state<ItemMoveFailure | null>(null);
+	const moveFailureText = $derived(moveFailure === 'target_unavailable' ? t.item_move_target_unavailable
+		: moveFailure === 'source_unavailable' ? t.item_move_source_unavailable
+		: moveFailure === 'item_changed' ? t.item_move_conflict : t.item_move_failed);
 
 	let { data, children } = $props();
 	const activeUserId = $derived(signedOutInOtherTab ? null : data.user?.id ?? null);
 
 	if (browser) untrack(() => initSync(activeUserId));
+	$effect(() => {
+		const userId = activeUserId;
+		moveFailure = null;
+		if (userId) return on('item_move_changed', event => {
+			if (event.userId === userId && event.reason) moveFailure = event.reason as ItemMoveFailure;
+		});
+	});
 
 	$effect.pre(() => {
 		if (!browser || signedOutInOtherTab) return;
@@ -109,6 +122,26 @@
 		let retryDelay = 1000;
 		let retryTimeout: ReturnType<typeof setTimeout> | null = null;
 		let connected = false;
+		let messages = Promise.resolve();
+
+		async function receiveMessage(event: Record<string, unknown>) {
+			if (userId !== activeUserId) return;
+			if (event.listCounts && typeof event.listId === 'string') {
+				const counts = event.listCounts as ItemMoveListCounts;
+				try {
+					if (event.type === 'item_added') {
+						const item = event.item as OfflineItem;
+						await cacheItemsData([item], userId);
+						await cacheListActivity(event.listId, counts.updatedAt, item.isChecked ? 0 : 1, 1, { itemId: item.id, counts });
+					} else if (event.type === 'item_deleted') {
+						const itemId = event.id as string;
+						await deleteOfflineItem(itemId, event.listId, event.itemRevision as number);
+						await cacheListActivity(event.listId, counts.updatedAt, event.wasChecked ? 0 : -1, -1, { itemId, counts });
+					}
+				} catch (error) { console.error('Could not cache shopping list move', error); }
+			}
+			if (userId === activeUserId) dispatch(event);
+		}
 
 		function connectSSE() {
 			sse = new EventSource(`/api/events?userId=${encodeURIComponent(userId)}`);
@@ -118,7 +151,10 @@
 				connected = true;
 			};
 			sse.onmessage = (e) => {
-				try { dispatch(JSON.parse(e.data)); } catch { /* JSON-Parse-Fehler ignorieren */ }
+				try {
+					const event = JSON.parse(e.data);
+					messages = messages.then(() => receiveMessage(event)).catch(error => console.error('Could not apply list event', error));
+				} catch { /* JSON-Parse-Fehler ignorieren */ }
 			};
 			sse.onerror = () => {
 				sse?.close();
@@ -172,6 +208,13 @@
 			{@render children()}
 		{/key}
 	</div>
+	{#if moveFailure}
+		<div class="fixed inset-x-4 z-[65] mx-auto flex max-w-[398px] items-center gap-2 rounded-xl border px-4 py-2"
+			style="top: calc(env(safe-area-inset-top) + 4.25rem); background: var(--modal-bg); border-color: var(--bubble-container-border);">
+			<p role="alert" class="flex-1 text-sm" style="color: var(--color-error)">{moveFailureText}</p>
+			<button type="button" class="min-h-11 shrink-0 text-sm font-semibold" onclick={() => moveFailure = null}>{t.close}</button>
+		</div>
+	{/if}
 
 	<!--
 		iOS keyboard bridge: focused synchronously in the shortcut gesture handler

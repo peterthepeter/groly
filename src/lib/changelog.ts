@@ -3,6 +3,17 @@
 export type ChangelogEntry = { version: string; intro?: { de: string; en: string }; de: string[]; en: string[] };
 export const CHANGELOG: ChangelogEntry[] = [
 	{
+		version: '1.1.1',
+		de: [
+			'Ist für eine Checkliste kein Standard festgelegt, wird beim Hinzufügen eines Eintrags der zuletzt verwendete Abschnitt vorausgewählt.',
+			'In „Item bearbeiten“ kannst du einen Artikel in eine andere Einkaufsliste verschieben. Offline stehen bereits geladene Listen zur Auswahl.'
+		],
+		en: [
+			'Checklists without a default section preselect the last section you used when adding an entry.',
+			'Move an item to another shopping list from Edit item. Lists already loaded on your device are available offline.'
+		]
+	},
+	{
 		version: '1.1.0',
 		de: [
 			'Neu sind gemeinsame Checklisten mit Abschnitten, Notizen und Erinnerungen.',

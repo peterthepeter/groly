@@ -31,6 +31,12 @@ export type ChecklistEntryEdit = {
 
 export type ChecklistSectionChoice = { newSection?: ChecklistSection; setDefault?: boolean };
 
+export function resolveChecklistSection(
+	sections: ChecklistSection[], defaultSectionId: string | null, lastSectionId: string | null
+): string {
+	return [defaultSectionId, lastSectionId].find(id => id && sections.some(section => section.id === id)) ?? '';
+}
+
 export function validChecklistSections(sections: ChecklistSection[]): boolean {
 	return sections.every(section => section.name.trim()) &&
 		new Set(sections.map(section => section.name.trim().toLowerCase())).size === sections.length;

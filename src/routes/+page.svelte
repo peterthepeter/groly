@@ -3,7 +3,7 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { on } from '#lib/sseStore.svelte';
 	import { goto } from '$app/navigation';
-	import { execute, cacheListsData, getOfflineLists, updateOfflineList, deleteOfflineList, resetChecklist } from '#lib/sync/manager';
+	import { execute, cacheListsData, cacheListActivity, getOfflineLists, updateOfflineList, deleteOfflineList, resetChecklist } from '#lib/sync/manager';
 	import type { ChecklistSettings, ListKind } from '#lib/checklists';
 	import AppHeader from '#lib/components/AppHeader.svelte';
 	import HamburgerMenu from '#lib/components/HamburgerMenu.svelte';
@@ -187,15 +187,24 @@
 		else { listSort = mode; saveSort(); }
 	}
 
-	function applyListActivity(listId: string, updatedAt: unknown, countDelta = 0, totalDelta = 0) {
-		lists = lists.map(list => list.id === listId ? {
-			...list,
-			openCount: Math.max(0, list.openCount + countDelta),
-			totalCount: list.totalCount === undefined ? undefined : Math.max(0, list.totalCount + totalDelta),
-			updatedAt: typeof updatedAt === 'number' ? Math.max(list.updatedAt, updatedAt) : list.updatedAt
-		} : list);
-		const list = lists.find(list => list.id === listId);
-		if (list) void updateOfflineList(listId, { updatedAt: list.updatedAt, openCount: list.openCount, totalCount: list.totalCount });
+	function applyCachedCounts(rows: ListItem[], cached: Awaited<ReturnType<typeof getOfflineLists>>, ids?: unknown[]) {
+		const counts = new Map(cached.map(list => [list.id, list]));
+		return rows.map(list => {
+			const local = counts.get(list.id);
+			return local && (!ids || ids.includes(list.id))
+				? { ...list, openCount: local.openCount, totalCount: local.totalCount, updatedAt: Math.max(list.updatedAt, local.updatedAt) }
+				: list;
+		});
+	}
+
+	async function applyListActivity(listId: string, updatedAt: unknown, countDelta = 0, totalDelta = 0, moveAlreadyCached = false) {
+		if (!moveAlreadyCached) await cacheListActivity(listId, updatedAt, countDelta, totalDelta);
+		const cached = await getOfflineLists();
+		// Other checklist mutations still use the server event delta in the overview.
+		lists = applyCachedCounts(lists, cached.filter(list => list.kind !== 'checklist'), [listId]).map(list =>
+			list.id === listId && list.kind === 'checklist' ? { ...list, openCount: Math.max(0, list.openCount + countDelta),
+				totalCount: list.totalCount === undefined ? undefined : Math.max(0, list.totalCount + totalDelta),
+				updatedAt: typeof updatedAt === 'number' ? Math.max(list.updatedAt, updatedAt) : list.updatedAt } : list);
 	}
 
 	async function loadLists() {
@@ -211,6 +220,7 @@
 		}
 
 		try {
+			const requestStartedAt = Date.now();
 			const res = await fetch('/api/lists');
 			if (!res.ok) throw new Error();
 			const json = await res.json();
@@ -218,8 +228,10 @@
 			const newLists: ListItem[] = (json && typeof json === 'object' && 'lists' in json) ? json.lists : json;
 			const newInvitations = json?.pendingInvitations ?? [];
 			// Cache als plain objects (vor State-Zuweisung, um Svelte-Proxy-Probleme mit IndexedDB zu vermeiden)
-			void cacheListsData(newLists, cacheUserId, true);
-			lists = newLists;
+			await cacheListsData(newLists, cacheUserId, true, requestStartedAt);
+			const cached = await getOfflineLists();
+			if (requestVersion !== listsLoadVersion) return;
+			lists = applyCachedCounts(newLists, cached.filter(list => list.kind !== 'checklist'));
 			pendingInvitations = newInvitations;
 		} catch {
 			if (requestVersion !== listsLoadVersion) return;
@@ -250,7 +262,7 @@
 			const newList = await res.json();
 			const listWithCount = { ...newList, openCount: 0, memberCount: 0 };
 			lists = [...lists, listWithCount];
-			void cacheListsData(lists, data.user?.id ?? null);
+			void cacheListsData([listWithCount], data.user?.id ?? null);
 			if (shareAfterCreate) {
 				shareList = listWithCount;
 			}
@@ -384,13 +396,20 @@
 			customOrder = customOrder.filter(id => id !== ev.listId);
 		}),
 		on('item_added', (ev) => {
-			applyListActivity(ev.listId as string, ev.listUpdatedAt ?? (ev.item as { updatedAt?: number })?.updatedAt, 1, 1);
+			const item = ev.item as { isChecked?: boolean; updatedAt?: number };
+			void applyListActivity(ev.listId as string, ev.listUpdatedAt ?? item?.updatedAt, item?.isChecked ? 0 : 1, 1,
+				!!ev.listCounts);
 		}),
 		on('item_updated', (ev) => {
 			applyListActivity(ev.listId as string, ev.listUpdatedAt ?? (ev.item as { updatedAt?: number })?.updatedAt, (ev.openCountDelta as number) ?? 0);
 		}),
 		on('item_deleted', (ev) => {
-			applyListActivity(ev.listId as string, ev.listUpdatedAt, ev.wasChecked ? 0 : -1, -1);
+			void applyListActivity(ev.listId as string, ev.listUpdatedAt, ev.wasChecked ? 0 : -1, -1, !!ev.listCounts);
+		}),
+		on('item_move_changed', async ev => {
+			if (ev.userId !== data.user?.id) return;
+			const cached = await getOfflineLists();
+			lists = applyCachedCounts(lists, cached, [ev.listId, ev.targetListId, ev.currentListId]);
 		}),
 	];
 

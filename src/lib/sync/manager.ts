@@ -8,6 +8,7 @@ import type { OfflineList, OfflineItem, OfflineSupplement, OfflineSupplementLog,
 import { networkStore } from '#lib/stores/online.svelte';
 import { isValidCategoryKey } from '#lib/categories';
 import { normalizeCategoryPreferenceName, resolveCategoryOverrideForCreate } from '#lib/categoryPreferences';
+import { canWriteShoppingList, type ItemMoveChanges, type ItemMoveFailure, type ItemMoveListCounts } from '#lib/itemMoves';
 import type { UserSettings } from '#lib/userSettingsTypes';
 import {
 	applyUserSettingsPatch,
@@ -308,7 +309,7 @@ async function syncPendingUserSettings(mutation: PendingMutation, userId: string
 async function confirmItemWrite(mutation: PendingMutation, response: Record<string, unknown>, userId: string) {
 	await offlineDb.transaction('rw', offlineDb.pendingMutations, offlineDb.items, offlineDb.accountItems, async () => {
 		const later = (await offlineDb.pendingMutations.toArray()).filter(entry =>
-			entry.id! > mutation.id! && entry.type === 'update_item' &&
+			entry.id! > mutation.id! && (entry.type === 'update_item' || entry.type === 'move_item') &&
 			entry.userId === userId && entry.payload.id === mutation.payload.id
 		);
 		const revision = response.updatedAt;
@@ -348,7 +349,7 @@ async function syncItemUpdate(mutation: PendingMutation, userId: string) {
 		// Acknowledge only an already-applied patch; different remote values still
 		// follow the normal conflict policy, without an unconditional overwrite.
 		const keys = ['name', 'quantityInfo', 'categoryOverride', 'isChecked', 'sectionId', 'remindAt'].filter(key => key in mutation.payload);
-		if (keys.length && keys.every(key => body.current[key] === mutation.payload[key])) {
+		if (body.current.listId === mutation.payload.listId && keys.length && keys.every(key => body.current[key] === mutation.payload[key])) {
 			await confirmItemWrite(mutation, body.current, userId);
 			if ('sectionId' in body.current) dispatch({ type: 'checklist_refreshed', listId: mutation.payload.listId });
 			return;
@@ -357,6 +358,73 @@ async function syncItemUpdate(mutation: PendingMutation, userId: string) {
 	if (!response.ok) throw Object.assign(new Error(`API error: ${response.status}`), { status: response.status });
 	await confirmItemWrite(mutation, body, userId);
 	if ('sectionId' in body) dispatch({ type: 'checklist_refreshed', listId: mutation.payload.listId });
+}
+
+type MoveItemPayload = {
+	id: string;
+	listId: string;
+	targetListId: string;
+	clientUpdatedAt: number;
+	changes: ItemMoveChanges;
+	wasChecked: boolean;
+};
+
+function movePayload(mutation: PendingMutation): MoveItemPayload {
+	return mutation.payload as MoveItemPayload;
+}
+
+async function syncItemMove(mutation: PendingMutation, userId: string) {
+	const { id, listId, targetListId, clientUpdatedAt, changes } = movePayload(mutation);
+	const response = await fetchWithTimeout(`/api/items/${id}/move`, {
+		method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Groly-User': userId },
+		body: JSON.stringify({ listId, targetListId, clientUpdatedAt, changes })
+	});
+	const result: { item?: OfflineItem | null; lists?: ItemMoveListCounts[]; reason?: ItemMoveFailure } = await response.json();
+	const reason = result.reason;
+	if (response.ok ? result.item?.id !== id || result.item?.listId !== targetListId || !Array.isArray(result.lists)
+		: !reason || !['source_unavailable', 'target_unavailable', 'item_changed', 'invalid_move'].includes(reason)) {
+		throw new Error(`Unexpected item move response: ${response.status}`);
+	}
+	const settled = await offlineDb.transaction('rw', [offlineDb.pendingMutations, offlineDb.accountItems, offlineDb.items,
+		offlineDb.accountLists, offlineDb.lists], async () => {
+		if (!(await offlineDb.pendingMutations.get(mutation.id!))) return false;
+		const later = (await offlineDb.pendingMutations.orderBy('id').toArray()).filter(entry =>
+			entry.id! > mutation.id! && entry.userId === userId && entry.payload.id === id &&
+			(entry.type === 'update_item' || entry.type === 'move_item' || entry.type === 'delete_item'));
+		let current = result.item ?? null;
+		if (response.ok && current) {
+			const revision = current.updatedAt;
+			for (const entry of later) {
+				if (entry.type !== 'delete_item') await offlineDb.pendingMutations.update(entry.id!, { payload: { ...entry.payload, clientUpdatedAt: revision } });
+				current = entry.type === 'delete_item' || !current ? null : applyPendingItemChange(current, entry);
+			}
+		} else {
+			// These actions were made against the optimistic destination. They cannot
+			// be replayed against the original list after a rejected move.
+			await offlineDb.pendingMutations.bulkDelete(later.map(entry => entry.id!));
+		}
+		const legacy = await offlineDb.items.get(id);
+		if (current) {
+			const row = { ...current, cacheUserId: userId, localConfirmedAt: Date.now() };
+			await offlineDb.accountItems.put(row);
+			if (!legacy || cachedForUser(legacy, userId)) await offlineDb.items.put(row);
+		} else {
+			await offlineDb.accountItems.delete([userId, id]);
+			if (legacy && cachedForUser(legacy, userId)) await offlineDb.items.delete(id);
+		}
+		for (const { id: listId, ...counts } of result.lists ?? []) {
+			const list = await offlineDb.accountLists.get([userId, listId]);
+			if (!list || list.kind === 'checklist' || list.updatedAt > counts.updatedAt) continue;
+			const patch = { ...counts, moveCountsConfirmedAt: Date.now() };
+			await offlineDb.accountLists.update([userId, listId], patch);
+			const legacyList = await offlineDb.lists.get(listId);
+			if (legacyList && cachedForUser(legacyList, userId)) await offlineDb.lists.update(listId, patch);
+		}
+		await offlineDb.pendingMutations.delete(mutation.id!);
+		return true;
+	});
+	if (settled && activeUserId === userId) dispatch({ type: 'item_move_changed', userId, id, listId, targetListId,
+		currentListId: result.item?.listId, reason });
 }
 
 async function confirmFavoriteWrite(mutation: PendingMutation, userId: string) {
@@ -399,12 +467,17 @@ async function runPendingMutations(userId: string) {
 					await syncItemUpdate(mutation, userId);
 					mutationManagesItsOwnQueueEntry = true;
 					break;
+				case 'move_item':
+					await syncItemMove(mutation, userId);
+					mutationManagesItsOwnQueueEntry = true;
+					break;
 				case 'delete_item':
 					if (typeof mutation.payload.undoUntil === 'number' && mutation.payload.undoUntil > Date.now()) {
 						setTimeout(() => { if (activeUserId === userId) void drainPendingMutations(); }, mutation.payload.undoUntil - Date.now());
 						continue;
 					}
-					await apiFetch(`/api/items/${mutation.payload.id}`, { method: 'DELETE' });
+					await apiFetch(`/api/items/${mutation.payload.id}${typeof mutation.payload.listId === 'string'
+						? `?listId=${encodeURIComponent(mutation.payload.listId)}` : ''}`, { method: 'DELETE' });
 					break;
 				case 'create_supplement_log':
 					{
@@ -665,16 +738,37 @@ export async function queueItemCreate(
 }
 
 export async function getPendingCreateItems(userId: string, listId: string, requestStartedAt = Infinity): Promise<OfflineItem[]> {
-	const pending = (await offlineDb.pendingMutations.where('type').equals('create_item').toArray())
-		.filter((mutation) =>
-			mutation.userId === userId &&
-			mutation.payload.listId === listId &&
-			typeof mutation.payload.id === 'string'
-		);
+	const pending = await offlineDb.pendingMutations.where('type').anyOf('create_item', 'move_item').filter(mutation =>
+		mutation.userId === userId && (mutation.type === 'move_item' ? mutation.payload.targetListId : mutation.payload.listId) === listId
+	).toArray();
 	const pendingIds = new Set(pending.map(mutation => mutation.payload.id));
 	return (await offlineDb.accountItems.where('[cacheUserId+listId]').equals([userId, listId]).toArray()).filter(item =>
 		cachedForUser(item, userId) && (pendingIds.has(item.id) || (item.localConfirmedAt !== undefined && item.localConfirmedAt >= requestStartedAt))
 	);
+}
+
+export async function queueItemMove(userId: string, id: string, listId: string, targetListId: string,
+	changes: ItemMoveChanges, clientUpdatedAt: number) {
+	await accountReady;
+	if (activeUserId !== userId) throw new Error('Active account changed');
+	await offlineDb.transaction('rw', [offlineDb.items, offlineDb.accountItems, offlineDb.pendingMutations, offlineDb.accountLists], async () => {
+		const [source, target] = await offlineDb.accountLists.bulkGet([[userId, listId], [userId, targetListId]]);
+		const item = await offlineDb.accountItems.get([userId, id]);
+		if (item?.listId !== listId || listId === targetListId || !canWriteShoppingList(source, userId) || !canWriteShoppingList(target, userId)) {
+			throw new Error('Cannot move item between these lists');
+		}
+		const payload: MoveItemPayload = { id, listId, targetListId, changes, clientUpdatedAt, wasChecked: item.isChecked };
+		const mutation: PendingMutation = { type: 'move_item', userId, payload, createdAt: Date.now() };
+		const moved = { ...applyPendingItemChange(item, mutation), cacheUserId: userId };
+		await offlineDb.accountItems.put(moved);
+		const legacy = await offlineDb.items.get(id);
+		if (!legacy || cachedForUser(legacy, userId)) await offlineDb.items.put(moved);
+		await offlineDb.pendingMutations.add(mutation);
+	});
+	if (activeUserId !== userId) return;
+	dispatch({ type: 'item_move_changed', userId, id, listId, targetListId });
+	networkStore.setPending(await countActivePendingMutations());
+	if (networkStore.online) void drainPendingMutations();
 }
 
 export async function queueItemUpdate(userId: string, id: string, changes: Partial<OfflineItem>): Promise<void> {
@@ -1155,7 +1249,7 @@ export async function refreshUserSettings(
 
 // ── Listen-Cache ───────────────────────────────────────────────────────────────
 
-export async function cacheListsData(lists: OfflineList[], userId = activeUserId, replace = false) {
+export async function cacheListsData(lists: OfflineList[], userId = activeUserId, replace = false, requestStartedAt = Date.now()) {
 	await accountReady;
 	if (!userId) return;
 	await offlineDb.transaction('rw', offlineDb.lists, offlineDb.accountLists, offlineDb.accountItems, offlineDb.pendingMutations, async () => {
@@ -1168,13 +1262,18 @@ export async function cacheListsData(lists: OfflineList[], userId = activeUserId
 				await offlineDb.accountItems.where('[cacheUserId+listId]').equals([userId, row.id]).delete();
 			}
 		}
-		const pending = (await offlineDb.pendingMutations.orderBy('id').toArray()).filter(entry => entry.userId === userId &&
+		const mutations = (await offlineDb.pendingMutations.orderBy('id').toArray()).filter(entry => entry.userId === userId);
+		const pending = mutations.filter(entry =>
 			(entry.payload.action === 'updateSections' || entry.payload.action === 'orderSections' ||
 				entry.payload.action === 'setDefault' || entry.payload.newSection || entry.payload.setDefault));
+		const pendingMoveLists = new Set(mutations.flatMap(entry => entry.type === 'move_item' ? [entry.payload.listId, entry.payload.targetListId] : []));
 		const previous = await offlineDb.accountLists.bulkGet(lists.map(list => [userId, list.id]));
 		const rows = lists.map(list => pending.filter(entry => entry.payload.listId === list.id)
 			.reduce((row, entry) => applyPendingChecklistSettings(row, entry.payload), list)).map((row, index) => ({
 			...row,
+			...(previous[index] && (pendingMoveLists.has(row.id) || (previous[index]?.moveCountsConfirmedAt ?? 0) >= requestStartedAt)
+				? { openCount: previous[index]!.openCount, totalCount: previous[index]!.totalCount, updatedAt: Math.max(row.updatedAt, previous[index]!.updatedAt) } : {}),
+			moveCountsConfirmedAt: previous[index]?.moveCountsConfirmedAt,
 			checklistItemsCached: row.checklistItemsCached ?? previous[index]?.checklistItemsCached,
 			checklistSections: row.checklistSections?.map(({ id, name }) => ({ id, name })) ?? row.checklistSections,
 			cacheUserId: userId
@@ -1184,17 +1283,75 @@ export async function cacheListsData(lists: OfflineList[], userId = activeUserId
 	});
 }
 
+export async function cacheListActivity(listId: string, updatedAt: unknown, openDelta: number, totalDelta: number,
+	move?: { itemId: string; counts: ItemMoveListCounts }) {
+	const userId = activeUserId;
+	if (!userId) return;
+	await offlineDb.transaction('rw', offlineDb.accountLists, offlineDb.lists, offlineDb.pendingMutations, async () => {
+		const list = await offlineDb.accountLists.get([userId, listId]);
+		if (!list) return;
+		const pending = move ? await offlineDb.pendingMutations.where('type').equals('move_item').filter(entry =>
+			entry.userId === userId && (entry.payload.listId === listId || entry.payload.targetListId === listId)).toArray() : [];
+		if (pending.some(entry => entry.payload.id === move?.itemId)) return;
+		const absolute = move && !pending.length ? move.counts : undefined;
+		if (absolute && list.updatedAt > absolute.updatedAt) return;
+		const patch = {
+			updatedAt: typeof updatedAt === 'number' ? Math.max(list.updatedAt, updatedAt) : list.updatedAt,
+			openCount: absolute?.openCount ?? Math.max(0, list.openCount + openDelta),
+			totalCount: absolute?.totalCount ?? (list.totalCount === undefined ? undefined : Math.max(0, list.totalCount + totalDelta)),
+			...(absolute ? { moveCountsConfirmedAt: Date.now() } : {})
+		};
+		await offlineDb.accountLists.update([userId, listId], patch);
+		const legacy = await offlineDb.lists.get(listId);
+		if (legacy && cachedForUser(legacy, userId)) await offlineDb.lists.update(listId, patch);
+	});
+}
+
 export async function getOfflineLists(): Promise<OfflineList[]> {
 	const userId = activeUserId;
 	if (!userId) return [];
-	return scopedRows(() => offlineDb.transaction('r', offlineDb.accountLists, offlineDb.accountItems, async () => {
+	return scopedRows(() => offlineDb.transaction('r', offlineDb.accountLists, offlineDb.accountItems, offlineDb.pendingMutations, async () => {
 		const rows = await offlineDb.accountLists.where('cacheUserId').equals(userId).toArray();
+		const moves = await offlineDb.pendingMutations.where('type').equals('move_item').filter(entry => entry.userId === userId).toArray();
 		return Promise.all(rows.map(async row => {
+			if (row.kind !== 'checklist' && moves.length) {
+				let { openCount, totalCount, updatedAt } = row;
+				for (const move of moves) {
+					const { listId, targetListId, wasChecked } = movePayload(move);
+					const delta = listId === row.id ? -1 : targetListId === row.id ? 1 : 0;
+					if (!delta) continue;
+					if (!wasChecked) openCount += delta;
+					if (totalCount !== undefined) totalCount += delta;
+					updatedAt = Math.max(updatedAt, Math.floor(move.createdAt / 1000));
+				}
+				return { ...row, openCount: Math.max(0, openCount), totalCount: totalCount === undefined ? undefined : Math.max(0, totalCount), updatedAt };
+			}
 			if (row.kind !== 'checklist' || !row.checklistItemsCached) return row;
 			const entries = await offlineDb.accountItems.where('[cacheUserId+listId]').equals([userId, row.id]).toArray();
 			return { ...row, totalCount: entries.length, openCount: entries.filter(entry => !entry.isChecked).length };
 		}));
 	}), userId);
+}
+
+function applyPendingItemChange<T extends OfflineItem>(item: T, mutation: PendingMutation): T {
+	if (mutation.type === 'move_item') {
+		const { changes, targetListId } = movePayload(mutation);
+		return { ...item, ...changes, listId: targetListId };
+	}
+	const { payload } = mutation;
+	const merged = { ...item };
+	if ('sectionId' in payload && payload.sectionId !== merged.sectionId) merged.checklistPosition = null;
+	for (const key of ['name', 'quantityInfo', 'categoryOverride', 'isChecked', 'checkedAt', 'sectionId', 'checklistNote', 'remindAt'] as const) {
+		if (key in payload) Object.assign(merged, { [key]: payload[key] });
+	}
+	if ('remindAt' in payload) Object.assign(merged, { reminderStatus: payload.remindAt ? 'syncing' : null });
+	if (payload.isChecked === true && (merged.remindAt !== undefined || 'sectionId' in payload)) {
+		Object.assign(merged, { remindAt: null, reminderStatus: null });
+	}
+	if (payload.isChecked !== undefined && payload.checkedAt === undefined) {
+		merged.checkedAt = payload.isChecked ? Math.floor(mutation.createdAt / 1000) : null;
+	}
+	return merged;
 }
 
 export async function cacheItemsData<T extends OfflineItem>(items: T[], userId = activeUserId, requestStartedAt = Date.now(), completeChecklistId?: string): Promise<T[]> {
@@ -1225,7 +1382,8 @@ export async function cacheItemsData<T extends OfflineItem>(items: T[], userId =
 			const cached = await offlineDb.accountItems.get([userId, item.id]) ?? await offlineDb.items.get(item.id);
 			// A GET begun before our write was acknowledged may finish after the
 			// queue entry is gone. Preserve the confirmed value in that one race.
-			if (cached && cachedForUser(cached, userId) && cached.localConfirmedAt !== undefined && cached.localConfirmedAt >= requestStartedAt) merged = { ...merged, ...cached };
+			if (cached && cachedForUser(cached, userId) && ((cached.localConfirmedAt !== undefined && cached.localConfirmedAt >= requestStartedAt) ||
+				(cached.listId !== item.listId && cached.updatedAt > item.updatedAt))) merged = { ...merged, ...cached };
 			for (const entry of pending) {
 				const sectionIds = sectionUpdates.get(entry);
 				if (sectionIds && entry.payload.listId === item.listId) merged = clearMissingChecklistSection(merged, sectionIds);
@@ -1233,18 +1391,7 @@ export async function cacheItemsData<T extends OfflineItem>(items: T[], userId =
 					const index = positions.get(entry)?.get(item.id);
 					if (index !== undefined) merged.checklistPosition = index;
 				}
-				if (entry.type !== 'update_item' || entry.payload.id !== item.id) continue;
-				if ('sectionId' in entry.payload && entry.payload.sectionId !== merged.sectionId) merged.checklistPosition = null;
-				for (const key of ['name', 'quantityInfo', 'categoryOverride', 'isChecked', 'checkedAt', 'sectionId', 'checklistNote', 'remindAt'] as const) {
-					if (key in entry.payload) Object.assign(merged, { [key]: entry.payload[key] });
-				}
-				if ('remindAt' in entry.payload) Object.assign(merged, { reminderStatus: entry.payload.remindAt ? 'syncing' : null });
-				if (entry.payload.isChecked === true && (merged.remindAt !== undefined || 'sectionId' in entry.payload)) {
-					Object.assign(merged, { remindAt: null, reminderStatus: null });
-				}
-				if (entry.payload.isChecked !== undefined && entry.payload.checkedAt === undefined) {
-					merged.checkedAt = entry.payload.isChecked ? Math.floor(entry.createdAt / 1000) : null;
-				}
+				if ((entry.type === 'update_item' || entry.type === 'move_item') && entry.payload.id === item.id) merged = applyPendingItemChange(merged, entry);
 			}
 			await offlineDb.items.put({ ...merged, cacheUserId: userId ?? undefined });
 			await offlineDb.accountItems.put({ ...merged, cacheUserId: userId });
@@ -1273,6 +1420,12 @@ export async function getOfflineItems(listId: string): Promise<OfflineItem[]> {
 	return scopedRows(() => offlineDb.accountItems.where('[cacheUserId+listId]').equals([userId, listId]).toArray(), userId);
 }
 
+export async function getOfflineItem(userId: string, id: string): Promise<OfflineItem | undefined> {
+	await accountReady;
+	if (activeUserId !== userId) return undefined;
+	return offlineDb.accountItems.get([userId, id]);
+}
+
 export async function getOfflineList(listId: string): Promise<OfflineList | undefined> {
 	await accountReady;
 	const list = activeUserId ? await offlineDb.accountLists.get([activeUserId, listId]) : undefined;
@@ -1285,10 +1438,19 @@ export async function updateOfflineItem(id: string, changes: Partial<OfflineItem
 	if (userId) await offlineDb.accountItems.update([userId, id], changes);
 }
 
-export async function deleteOfflineItem(id: string) {
+export async function deleteOfflineItem(id: string, listId: string, movedAt?: number) {
 	const userId = activeUserId;
-	await offlineDb.items.delete(id);
-	if (userId) await offlineDb.accountItems.delete([userId, id]);
+	if (!userId) return;
+	await offlineDb.transaction('rw', offlineDb.accountItems, offlineDb.items, offlineDb.pendingMutations, async () => {
+		const item = await offlineDb.accountItems.get([userId, id]);
+		if (item?.listId !== listId || (movedAt !== undefined && item.updatedAt >= movedAt)) return;
+		const pendingMove = await offlineDb.pendingMutations.where('type').equals('move_item')
+			.filter(entry => entry.userId === userId && entry.payload.id === id).first();
+		if (pendingMove) return;
+		await offlineDb.accountItems.delete([userId, id]);
+		const legacy = await offlineDb.items.get(id);
+		if (legacy && cachedForUser(legacy, userId)) await offlineDb.items.delete(id);
+	});
 }
 
 export async function updateOfflineList(id: string, changes: Partial<OfflineList>, userId = activeUserId) {

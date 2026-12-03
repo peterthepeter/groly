@@ -6,6 +6,7 @@
 	import { page } from '$app/state';
 	import { clearMissingChecklistSection, orderChecklistRows, type ChecklistSectionChoice, type ChecklistEntryEdit, type ChecklistEntryFields, type ChecklistSection, type ChecklistSettings, type ListKind } from '#lib/checklists';
 	import type { OfflineList } from '#lib/sync/db';
+	import { canWriteShoppingList } from '#lib/itemMoves';
 	import ChecklistManageSheet from '#lib/components/ChecklistManageSheet.svelte';
 	import ChecklistItems from '#lib/components/ChecklistItems.svelte';
 	import ChecklistEntrySheet from '#lib/components/ChecklistEntrySheet.svelte';
@@ -22,6 +23,7 @@
 		generateClientId,
 		queueItemCreate,
 		queueItemUpdate,
+		queueItemMove,
 		queueItemDelete,
 		queueItemDeletes,
 		undoChecklistDelete,
@@ -35,7 +37,10 @@
 		getPendingCreateItems,
 		cacheItemsData,
 		getOfflineItems,
+		getOfflineItem,
 		getOfflineList,
+		getOfflineLists,
+		fetchWithTimeout,
 		updateOfflineList,
 		cacheListsData,
 		getCategoryOverrideForCreate,
@@ -68,6 +73,7 @@
 	let kind = $state<ListKind>('shopping');
 	let sections = $state<ChecklistSection[]>([]);
 	let defaultSectionId = $state<string | null>(null);
+	let lastSectionId = $state<string | null>(null);
 	let pushAvailable = $state<boolean | null>(null);
 	let highlightedId = $state<string | null>(null);
 	const isChecklist = $derived(kind === 'checklist');
@@ -94,6 +100,10 @@
 	let addModalOpen = $state(false);
 	let loading = $state(true);
 	let editItem = $state<Item | null>(null);
+	let editSaving = $state(false);
+	let editError = $state(false);
+	let moveOptions = $state<{ value: string; label: string }[]>([]);
+	let moveOptionsVersion = 0;
 	let suggestions = $state<string[]>([]);
 	let searchQuery = $state('');
 	let searchOpen = $state(false);
@@ -180,8 +190,16 @@
 		kind = list.kind ?? 'shopping';
 		sections = list.checklistSections ?? [];
 		defaultSectionId = list.defaultSectionId ?? null;
+		if (kind === 'checklist' && data.user?.id && listId) {
+			try { lastSectionId = localStorage.getItem(checklistSectionKey(data.user.id, listId)); }
+			catch { /* Keep the in-memory choice when browser storage is unavailable. */ }
+		}
 		userPermission = list.userPermission ?? (list.ownerId === data.user?.id ? 'owner' : kind === 'checklist' ? 'read' : 'write');
 		if (userPermission === 'read') { manageMode = null; manageMenuOpen = false; selectedIds = new Set(); }
+	}
+
+	function checklistSectionKey(userId: string, id: string) {
+		return `groly_last_checklist_section:${userId}:${id}`;
 	}
 
 	async function revealHighlightedEntry() {
@@ -215,7 +233,7 @@
 				if (!stillCurrent()) return;
 			}
 			if (cached || cachedItems.length) {
-				items = cachedItems.map(item => ({ ...item, createdByUsername: null }));
+				items = cachedItems.map(item => ({ ...item, createdByUsername: item.createdByUsername ?? null }));
 				loading = false;
 			}
 		}
@@ -240,15 +258,17 @@
 			const pendingItems = userId ? await getPendingCreateItems(userId, targetListId, requestStartedAt) : [];
 			const serverIds = new Set(serverItems.map(item => item.id));
 			const newItems = [...serverItems, ...pendingItems.filter(item => !serverIds.has(item.id))
-				.map(item => ({ ...item, createdByUsername: data.user?.username ?? null }))];
-			const merged = await cacheItemsData(newItems, userId, requestStartedAt, listData.kind === 'checklist' ? targetListId : undefined);
+				.map(item => ({ ...item, createdByUsername: item.createdByUsername ?? data.user?.username ?? null }))];
+			const merged = (await cacheItemsData(newItems, userId, requestStartedAt, listData.kind === 'checklist' ? targetListId : undefined))
+				.filter(item => item.listId === targetListId);
 			if (!stillCurrent()) return;
 			items = merged;
 			loading = false;
 			if (userId) {
 				const { pushAvailable: _pushAvailable, ...metadata } = listData;
+				const countItems = listData.kind === 'checklist' ? merged : serverItems;
 				await cacheListsData([{ ...cached, ...metadata, checklistItemsCached: listData.kind === 'checklist',
-					totalCount: merged.length, openCount: merged.filter(item => !item.isChecked).length }], userId);
+					totalCount: countItems.length, openCount: countItems.filter(item => !item.isChecked).length }], userId, false, requestStartedAt);
 				const effectiveList = await getOfflineList(targetListId);
 				if (!stillCurrent()) return;
 				applyList(effectiveList ?? listData);
@@ -410,7 +430,12 @@
 			categoryOverride,
 			...(checklist ? { kind: 'checklist' as const, sectionId: sectionId ?? null, checklistNote: checklistNote ?? null, ...choice } : {})
 		});
+		if (checklist) {
+			try { localStorage.setItem(checklistSectionKey(data.user.id, targetListId), sectionId ?? ''); }
+			catch { /* The add bar can still reuse the current choice. */ }
+		}
 		if (targetListId !== (listId ?? '')) return;
+		if (checklist) lastSectionId = sectionId ?? null;
 		if (choice?.newSection && !sections.some(section => section.id === choice.newSection!.id)) sections = [...sections, choice.newSection];
 		if (choice?.setDefault) defaultSectionId = sectionId ?? null;
 		if (!items.some((item) => item.id === id)) items = [...items, optimisticItem];
@@ -433,22 +458,67 @@
 		}
 	}
 
-	async function saveEditItem(name: string, quantityInfo: string, categoryOverride: string | null, categoryPickerUsed: boolean) {
-		if (!editItem) return;
-		const id = editItem.id;
-		editItem = null;
+	function closeShoppingEditor() {
+		moveOptionsVersion++;
 		addModalOpen = false;
-		if (!data.user?.id) return;
-		const itemUpdate = queueItemUpdate(data.user.id, id, { name, quantityInfo: quantityInfo || null, categoryOverride }).then(() => {
-			items = items.map(i => i.id === id ? { ...i, name, quantityInfo: quantityInfo || null, categoryOverride } : i);
-		});
+		editItem = null;
+		editError = false;
+		editSaving = false;
+	}
+
+	function openShoppingEditor(item: Item) {
+		editItem = item;
+		editError = false;
+		moveOptions = [{ value: item.listId, label: listName }];
+		addModalOpen = true;
+		void loadMoveOptions(item.listId);
+	}
+
+	async function loadMoveOptions(sourceId: string) {
+		const userId = data.user?.id;
+		if (!userId) return;
+		const version = ++moveOptionsVersion;
+		const apply = (lists: OfflineList[]) => {
+			if (version !== moveOptionsVersion || editItem?.listId !== sourceId || sourceId !== listId) return;
+			const collator = new Intl.Collator(currentLang(), { sensitivity: 'base', numeric: true });
+			moveOptions = [{ value: sourceId, label: listName }, ...lists.filter(list => list.id !== sourceId && canWriteShoppingList(list, userId))
+				.sort((a, b) => collator.compare(a.name, b.name)).map(list => ({ value: list.id, label: list.name }))];
+		};
+		try { apply(await getOfflineLists()); } catch { /* The catalog can still be fetched. */ }
+		try {
+			const requestStartedAt = Date.now();
+			const response = await fetchWithTimeout('/api/lists?kind=shopping', { cache: 'no-store' });
+			if (!response.ok || version !== moveOptionsVersion) return;
+			const { lists }: { lists: OfflineList[] } = await response.json();
+			await cacheListsData(lists, userId, false, requestStartedAt);
+			apply(lists);
+		} catch { /* Keep the available offline destinations. */ }
+	}
+
+	async function saveEditItem(name: string, quantityInfo: string, categoryOverride: string | null, categoryPickerUsed: boolean, targetListId?: string) {
+		const item = editItem;
+		const userId = data.user?.id;
+		if (!item || !userId || editSaving) return;
+		const changes = { name, quantityInfo: quantityInfo || null, categoryOverride };
+		const move = targetListId && targetListId !== item.listId;
+		editSaving = true;
+		editError = false;
+		try {
+			if (move) await queueItemMove(userId, item.id, item.listId, targetListId, {
+				...(name !== item.name ? { name } : {}),
+				...(changes.quantityInfo !== (item.quantityInfo || null) ? { quantityInfo: changes.quantityInfo } : {}),
+				...(categoryOverride !== item.categoryOverride ? { categoryOverride } : {})
+			}, item.updatedAt);
+			else await queueItemUpdate(userId, item.id, changes);
+		} catch {
+			if (editItem?.id === item.id) { editSaving = false; editError = true; }
+			return;
+		}
+		if (listId === item.listId && !move) items = items.map(row => row.id === item.id ? { ...row, ...changes } : row);
+		if (editItem?.id === item.id) closeShoppingEditor();
 		const preferenceAction = getCategoryPreferenceAction(categoryPickerUsed, categoryOverride);
-		const preferenceUpdate = data.user?.id && preferenceAction.type === 'set'
-			? setCategoryPreferenceOffline(data.user.id, name, preferenceAction.categoryOverride)
-			: data.user?.id && preferenceAction.type === 'delete'
-				? deleteCategoryPreferenceOffline(data.user.id, name)
-				: Promise.resolve();
-		await Promise.all([itemUpdate, preferenceUpdate]);
+		if (preferenceAction.type === 'set') await setCategoryPreferenceOffline(userId, name, preferenceAction.categoryOverride);
+		if (preferenceAction.type === 'delete') await deleteCategoryPreferenceOffline(userId, name);
 	}
 
 	async function deleteItem(id: string) {
@@ -523,11 +593,11 @@
 			sections = [];
 			favorites = [];
 			defaultSectionId = null;
+			lastSectionId = null;
 			pushAvailable = null;
 			checklistError = '';
 			checklistResetError = false;
-			addModalOpen = false;
-			editItem = null;
+			closeShoppingEditor();
 			void loadItems();
 		}
 
@@ -666,11 +736,25 @@
 			}
 		}),
 		on('list_updated', ev => { if (ev.listId === listId && isChecklist) void loadItems(); }),
+		on('item_move_changed', async ev => {
+			const currentListId = listId;
+			const userId = data.user?.id;
+			if (!userId || ev.userId !== userId || ![ev.listId, ev.targetListId, ev.currentListId].includes(currentListId)) return;
+			const cached = await getOfflineItem(userId, ev.id as string);
+			if (currentListId !== listId) return;
+			items = items.filter(item => item.id !== ev.id);
+			if (cached && cached.listId === currentListId) items = [...items, { ...cached, createdByUsername: cached.createdByUsername ?? null }];
+			if (ev.reason) void loadItems();
+		}),
 		on('item_added', async (ev) => {
 			if (ev.listId !== listId) return;
-			if (!items.some(i => i.id === (ev.item as Item).id)) {
-				const [merged] = await cacheItemsData([ev.item as Item], data.user?.id);
-				if (ev.listId === listId && merged && !items.some(i => i.id === merged.id)) items = [...items, merged];
+			const incoming = ev.item as Item;
+			if (!items.some(i => i.id === incoming.id)) {
+				const [merged] = ev.listCounts && data.user?.id ? [await getOfflineItem(data.user.id, incoming.id)]
+					: await cacheItemsData([incoming], data.user?.id);
+				if (ev.listId === listId && merged && merged.listId === listId && !items.some(i => i.id === merged.id)) {
+					items = [...items, { ...merged, createdByUsername: merged.createdByUsername ?? null }];
+				}
 			}
 		}),
 		on('item_updated', async (ev) => {
@@ -681,12 +765,13 @@
 			const reminder = isChecklist && incoming.isChecked ? { remindAt: null, reminderStatus: null } : {};
 			const [merged] = await cacheItemsData([{ ...current, ...incoming, ...reminder }], data.user?.id);
 			if (ev.listId !== listId) return;
-			items = merged ? items.map(i => i.id === merged.id ? merged : i) : items.filter(i => i.id !== current.id);
+			items = merged && merged.listId === listId ? items.map(i => i.id === merged.id ? merged : i) : items.filter(i => i.id !== current.id);
 		}),
-		on('item_deleted', (ev) => {
+		on('item_deleted', async (ev) => {
 			if (ev.listId !== listId) return;
-			items = items.filter(i => i.id !== ev.id);
-			void deleteOfflineItem(ev.id as string);
+			if (!ev.listCounts) await deleteOfflineItem(ev.id as string, ev.listId as string);
+			const cached = data.user?.id ? await getOfflineItem(data.user.id, ev.id as string) : undefined;
+			if (ev.listId === listId && cached?.listId !== listId) items = items.filter(i => i.id !== ev.id);
 		}),
 	];
 
@@ -878,7 +963,7 @@
 								<ItemRow
 									{item}
 									onTap={() => toggleItem(item)}
-									onLongPress={userPermission !== 'read' ? () => { editItem = item; addModalOpen = true; } : () => {}}
+									onLongPress={userPermission !== 'read' ? () => openShoppingEditor(item) : () => {}}
 									createdByUsername={item.createdByUsername}
 									currentUsername={data.user?.username ?? null}
 									isFavorite={favoriteNames.has(item.name.toLowerCase())}
@@ -898,7 +983,7 @@
 						<ItemTile
 							{item}
 							onTap={() => toggleItem(item)}
-							onLongPress={userPermission !== 'read' ? () => { editItem = item; addModalOpen = true; } : () => {}}
+							onLongPress={userPermission !== 'read' ? () => openShoppingEditor(item) : () => {}}
 							createdByUsername={item.createdByUsername}
 							currentUsername={data.user?.username ?? null}
 							isFavorite={favoriteNames.has(item.name.toLowerCase())}
@@ -956,7 +1041,7 @@
 	<AddItemBar
 		onAdd={addItem}
 		onClose={() => { addModalOpen = false; autoScannerOnOpen = false; autoFavoritesOnOpen = false; }}
-		checklist={isChecklist ? { sections, defaultSectionId, canManageSections: userPermission === 'owner', onSetDefault: setDefaultSection } : undefined}
+		checklist={isChecklist ? { sections, defaultSectionId, lastSectionId, canManageSections: userPermission === 'owner', onSetDefault: setDefaultSection } : undefined}
 		{suggestions}
 		autoOpenScanner={autoScannerOnOpen}
 		autoOpenFavorites={autoFavoritesOnOpen}
@@ -973,9 +1058,12 @@
 {#if addModalOpen && editItem && !isChecklist}
 	<AddItemModal
 		item={editItem}
+		listSelection={{ id: editItem.listId, options: moveOptions }}
+		saving={editSaving}
+		error={editError ? t.item_save_failed : null}
 		onSave={saveEditItem}
-		onClose={() => { addModalOpen = false; editItem = null; }}
-		onDelete={() => { const id = editItem!.id; addModalOpen = false; editItem = null; void deleteItem(id); }}
+		onClose={() => { if (!editSaving) closeShoppingEditor(); }}
+		onDelete={() => { const id = editItem!.id; closeShoppingEditor(); void deleteItem(id); }}
 		isFavorite={favoriteNames.has((editItem?.name ?? '').toLowerCase())}
 		onToggleFavorite={toggleFavorite}
 	/>
