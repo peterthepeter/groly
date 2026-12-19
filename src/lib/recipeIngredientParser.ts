@@ -31,7 +31,7 @@ const UNITS = new Set<string>([
 // Matches a leading quantity: mixed fraction (1 1/2), fraction (1/2), decimal with
 // optional range (2-3, 1,5), or a single unicode fraction (½).
 const AMOUNT_RE =
-	/^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?|[½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘])/;
+	/^(\d+\s*[½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘]|\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?|[½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘])/;
 
 // Leading list markers / bullets to strip before parsing.
 const BULLET_RE = /^[-–—•*·▪◦‣]\s*/;

@@ -3,6 +3,21 @@
 export type ChangelogEntry = { version: string; intro?: { de: string; en: string }; de: string[]; en: string[] };
 export const CHANGELOG: ChangelogEntry[] = [
 	{
+		version: '1.1.5-beta.1',
+		de: [
+			'Rezepte lassen sich jetzt direkt aus kopierten Texten erstellen, beispielsweise aus Instagram-Beiträgen oder Webseiten. Groly erkennt Zutaten, Mengen, Portionen und Zubereitungsschritte automatisch.',
+			'Vereinfachte Rezepteingabe mit einer Zeile pro Zutat und einer Schnellleiste für Einheiten und Brüche.',
+			'Zutatenlisten und Zubereitungsschritte können auch getrennt eingefügt werden.',
+			'Verbesserte Portionsberechnung bei Mengenangaben mit Brüchen.'
+		],
+		en: [
+			'Create recipes directly from copied text, including Instagram posts and websites. Groly automatically recognizes ingredients, quantities, servings, and preparation steps.',
+			'Simplified recipe entry with one line per ingredient and a quick-access bar for units and fractions.',
+			'Ingredient lists and preparation steps can also be pasted separately.',
+			'Improved serving calculations for fractional quantities.'
+		]
+	},
+	{
 		version: '1.1.1',
 		de: [
 			'Ist für eine Checkliste kein Standard festgelegt, wird beim Hinzufügen eines Eintrags der zuletzt verwendete Abschnitt vorausgewählt.',

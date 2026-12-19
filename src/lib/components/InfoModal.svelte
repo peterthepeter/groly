@@ -159,7 +159,7 @@
 			items: [
 				{
 					title: 'Create or import',
-					text: 'Use + to create a recipe manually or import one from any public recipe page that provides compatible structured recipe data. If a page cannot be imported, Groly shows a message. Paste several ingredient lines at once and Groly separates amount, unit, and name for you.'
+					text: 'Use + to create a recipe manually or import one from any public recipe page that provides compatible structured recipe data. If a page cannot be imported, Groly shows a message. For a new recipe, choose Paste recipe text or paste ingredients and steps separately. Check the result before saving. Nutrition text goes into the description. Type one ingredient per line (e.g. 400 g flour), use the unit bar and press Enter for the next ingredient or step.'
 				},
 				{
 					title: 'Cook & shop',
@@ -328,7 +328,7 @@
 			items: [
 				{
 					title: 'Anlegen oder importieren',
-					text: 'Über + legst du ein Rezept selbst an oder importierst es von jeder öffentlichen Rezeptseite mit kompatiblen strukturierten Rezeptdaten. Lässt sich eine Seite nicht importieren, zeigt Groly einen Hinweis. Füge mehrere Zutatenzeilen auf einmal ein und Groly trennt Menge, Einheit und Name für dich.'
+					text: 'Über + legst du ein Rezept selbst an oder importierst es von jeder öffentlichen Rezeptseite mit kompatiblen strukturierten Rezeptdaten. Lässt sich eine Seite nicht importieren, zeigt Groly einen Hinweis. Wähle bei einem neuen Rezept „Rezept aus Text einfügen“ oder füge Zutaten und Schritte getrennt ein. Prüfe die Angaben vor dem Speichern. Nährwertangaben stehen in der Beschreibung. Tippe eine Zutat pro Zeile (z. B. 400 g Mehl), nutze die Einheitenleiste und drücke Enter für die nächste Zutat oder den nächsten Schritt.'
 				},
 				{
 					title: 'Kochen & einkaufen',
