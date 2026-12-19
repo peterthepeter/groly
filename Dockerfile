@@ -1,4 +1,4 @@
-FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS node-base
+FROM node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS node-base
 
 FROM node-base AS builder
 
@@ -22,7 +22,7 @@ WORKDIR /app
 
 # Copy only the verified Node runtime, so package managers and SDK headers never
 # enter a shipped image layer. SQLite 13 embeds SQLite in its native addon.
-RUN apk add --no-cache --upgrade libcrypto3=3.5.9-r1 libssl3=3.5.9-r1 zlib=1.4-r0 libstdc++ libgcc libatomic su-exec \
+RUN apk add --no-cache --upgrade libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 zlib=1.4-r0 libstdc++ libgcc libatomic su-exec \
     && addgroup -g 1000 node \
     && adduser -u 1000 -G node -s /bin/sh -D node
 COPY --from=node-base /usr/local/bin/node /usr/local/bin/node
