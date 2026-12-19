@@ -22,7 +22,8 @@ WORKDIR /app
 
 # Copy only the verified Node runtime, so package managers and SDK headers never
 # enter a shipped image layer. SQLite 13 embeds SQLite in its native addon.
-RUN apk add --no-cache --upgrade libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 zlib=1.4-r0 libstdc++ libgcc libatomic su-exec \
+RUN apk add --no-cache --upgrade busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 ssl_client=1.37.0-r35 \
+    libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 zlib=1.4-r0 libstdc++ libgcc libatomic su-exec \
     && addgroup -g 1000 node \
     && adduser -u 1000 -G node -s /bin/sh -D node
 COPY --from=node-base /usr/local/bin/node /usr/local/bin/node
