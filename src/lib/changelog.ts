@@ -3,6 +3,17 @@
 export type ChangelogEntry = { version: string; intro?: { de: string; en: string }; de: string[]; en: string[] };
 export const CHANGELOG: ChangelogEntry[] = [
 	{
+		version: '1.2.0-beta.2',
+		de: [
+			'Groly warnt nach 25 Minuten ohne Rückmeldung von Home Assistant.',
+			'Mit der Groly-Integration 1.2.2 sendet Home Assistant nur noch alle 10 Minuten eine Statusmeldung. Listenänderungen werden weiterhin sofort gemeldet.'
+		],
+		en: [
+			'Groly warns you after 25 minutes without a response from Home Assistant.',
+			'With Groly integration 1.2.2, Home Assistant sends a status update every 10 minutes. List changes are still reported immediately.'
+		]
+	},
+	{
 		version: '1.2.0-beta.1',
 		de: [
 			'Gib eigene Einkaufslisten für Home Assistant frei. Artikel lassen sich in beiden Apps hinzufügen, bearbeiten und abhaken.',

@@ -306,7 +306,9 @@ it('requires explicit current-key confirmation and keeps stale connections confi
 	await manage({ action: 'update', id, revision, listIds: [] });
 	expect((await confirmStatus(event(body, key))).status).toBe(409);
 	expect(await state()).toMatchObject({ active: true, revision: 2 });
-	sqlite.exec('UPDATE ha_connections SET last_confirmed_at = unixepoch() - 180');
+	sqlite.exec('UPDATE ha_connections SET last_confirmed_at = unixepoch() - 1490');
+	expect((await state()).active).toBe(true);
+	sqlite.exec('UPDATE ha_connections SET last_confirmed_at = unixepoch() - 1500');
 	expect(await state()).toMatchObject({ active: false, lastConfirmedAt: expect.any(Number) });
 	expect((await confirmStatus(event({ connectionId, revision: 2 }, key))).status).toBe(200);
 	expect((await state()).active).toBe(true);

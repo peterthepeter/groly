@@ -28,7 +28,7 @@ const handle: RequestHandler = async event => {
 			.from(haConnections).where(eq(haConnections.ownerId, user.id)).get();
 		if (request.method !== 'POST') return Response.json({
 			owned, connection: current ? { ...current,
-				active: current.lastConfirmedAt !== null && now() - current.lastConfirmedAt < 180,
+				active: current.lastConfirmedAt !== null && now() - current.lastConfirmedAt < 25 * 60,
 				listIds: grants(user.id, current.id).map(l => l.id) } : null
 		});
 		const invalid = failure(400, 'invalid');
