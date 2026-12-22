@@ -3,6 +3,19 @@
 export type ChangelogEntry = { version: string; intro?: { de: string; en: string }; de: string[]; en: string[] };
 export const CHANGELOG: ChangelogEntry[] = [
 	{
+		version: '1.2.0-beta.1',
+		de: [
+			'Gib eigene Einkaufslisten für Home Assistant frei. Artikel lassen sich in beiden Apps hinzufügen, bearbeiten und abhaken.',
+			'Unter Einstellungen → Integrationen → Home Assistant kannst du die Installation über HACS starten, die Verbindung prüfen und Freigaben ändern.',
+			'Optional kannst du einzelne Listen in Home Assistant mit Alexa verbinden und Artikel per Sprachbefehl hinzufügen.'
+		],
+		en: [
+			'Share shopping lists you own with Home Assistant. Add, edit and check off items in either app.',
+			'Go to Settings → Integrations → Home Assistant to start installation via HACS, check the connection and manage shared lists.',
+			'Optionally pair individual lists with Alexa in Home Assistant to add items by voice.'
+		]
+	},
+	{
 		version: '1.1.5-beta.1',
 		de: [
 			'Rezepte lassen sich jetzt direkt aus kopierten Texten erstellen, beispielsweise aus Instagram-Beiträgen oder Webseiten. Groly erkennt Zutaten, Mengen, Portionen und Zubereitungsschritte automatisch.',

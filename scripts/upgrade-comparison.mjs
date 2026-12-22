@@ -42,6 +42,7 @@ export function expectedUpgrade(before, migrations = readMigrationFiles({ migrat
 			}
 		}
 		const newTableRows = {
+			ha_connections: [], ha_grants: [], ha_deletions: [], ha_edits: [], ha_receipts: [],
 			checklist_favorites: [], checklist_reminders: [], recipe_categories: [...favoriteCategories.values()],
 			uploaded_image_access: [...uploadedImageAccess.values()]
 		};
@@ -56,6 +57,10 @@ export function expectedUpgrade(before, migrations = readMigrationFiles({ migrat
 			}
 			assert.deepEqual(table.columns.slice(0, original.length), original, `${name}: migration changes existing columns; define its data conversion contract`);
 			table.addedColumns = Object.fromEntries(table.columns.slice(original.length).map(column => {
+				if (name === 'ha_grants' && column.name === 'grant_revision') {
+					assert(column.notnull === 1 && column.dflt_value === '1', 'ha_grants.grant_revision must default to 1');
+					return [column.name, before.tables.ha_grants.count];
+				}
 				if (name === 'lists' && column.name === 'kind') {
 					assert(column.notnull === 1 && column.dflt_value === "'shopping'", 'lists.kind must default to shopping');
 					return [column.name, before.tables.lists.count];

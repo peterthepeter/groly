@@ -393,6 +393,27 @@
       "when": 1795591706252,
       "tag": "0055_private_uploaded_images",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "6",
+      "when": 1797852638226,
+      "tag": "0056_home_assistant",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "6",
+      "when": 1797865346773,
+      "tag": "0057_ha_connection_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "6",
+      "when": 1797868719968,
+      "tag": "0058_ha_grant_revision",
+      "breakpoints": true
     }
   ]
 }

@@ -691,3 +691,36 @@ export type NutritionMealFavorite = typeof nutritionMealFavorites.$inferSelect;
 export type NutritionMealFavoriteComponent = typeof nutritionMealFavoriteComponents.$inferSelect;
 export type RecipeNutritionComponent = typeof recipeNutritionComponents.$inferSelect;
 export type NutritionGoal = typeof nutritionGoals.$inferSelect;
+
+export const haConnections = sqliteTable('ha_connections', {
+	id: text('id').primaryKey(),
+	ownerId: text('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+	digest: text('digest').notNull().unique(),
+	revision: integer('revision').notNull().default(1),
+	lastConfirmedAt: integer('last_confirmed_at')
+}, t => [uniqueIndex('ha_connections_owner_idx').on(t.ownerId)]);
+
+export const haGrants = sqliteTable('ha_grants', {
+	grantRevision: integer('grant_revision').notNull().default(1),
+	connectionId: text('connection_id').notNull().references(() => haConnections.id, { onDelete: 'cascade' }),
+	listId: text('list_id').notNull().references(() => lists.id, { onDelete: 'cascade' })
+}, t => [primaryKey({ columns: [t.connectionId, t.listId] })]);
+
+export const haReceipts = sqliteTable('ha_receipts', {
+	connectionId: text('connection_id').notNull().references(() => haConnections.id, { onDelete: 'cascade' }),
+	requestId: text('request_id').notNull(),
+	fingerprint: text('fingerprint').notNull(),
+	resultId: text('result_id').notNull()
+}, t => [primaryKey({ columns: [t.connectionId, t.requestId] })]);
+
+export const haEdits = sqliteTable('ha_edits', {
+	itemId: text('item_id').primaryKey().references(() => items.id, { onDelete: 'cascade' }),
+	base: integer('base').notNull(),
+	version: integer('version').notNull()
+});
+
+export const haDeletions = sqliteTable('ha_deletions', {
+	listId: text('list_id').notNull().references(() => lists.id, { onDelete: 'cascade' }),
+	itemId: text('item_id').notNull(),
+	version: integer('version').notNull()
+}, t => [primaryKey({ columns: [t.listId, t.itemId] })]);

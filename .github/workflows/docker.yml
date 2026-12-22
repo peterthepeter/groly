@@ -1,8 +1,9 @@
 name: Groly CI
+# A blank release title lets GitHub use the commit subject, which includes the version.
 run-name: >-
   ${{ github.event_name == 'workflow_dispatch' && format('Verify image · {0}', github.ref_name)
-      || startsWith(github.event.head_commit.message, 'release: v') && (github.ref_name == 'main' && 'Stable release' || 'Beta release')
-      || format('Application checks · {0}', github.ref_name) }}
+      || (!startsWith(github.event.head_commit.message, 'release: v') && format('Application checks · {0}', github.ref_name))
+      || ' ' }}
 
 on:
   push:

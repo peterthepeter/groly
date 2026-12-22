@@ -1,0 +1,1 @@
+ALTER TABLE `ha_grants` ADD `grant_revision` integer DEFAULT 1 NOT NULL;

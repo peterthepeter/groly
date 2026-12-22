@@ -52,6 +52,7 @@ export function emitMemberCountToOwner(listId: string, ownerId: string): void {
 
 /** Emittiert an den Owner + alle accepted Members einer Liste */
 export function emitToListMembers(listId: string, event: object): void {
+	for (const listener of listListeners) listener(listId);
 	const list = db.select({ ownerId: lists.ownerId }).from(lists).where(eq(lists.id, listId)).get();
 	if (!list) return;
 
@@ -63,4 +64,11 @@ export function emitToListMembers(listId: string, event: object): void {
 
 	const userIds = new Set([list.ownerId, ...members.map(m => m.userId)]);
 	for (const userId of userIds) emit(userId, event);
+}
+
+// Integration listeners receive only a list identifier, never the session payload.
+const listListeners = new Set<(listId: string) => void>();
+export function onListChange(listener: (listId: string) => void) {
+	listListeners.add(listener);
+	return () => listListeners.delete(listener);
 }

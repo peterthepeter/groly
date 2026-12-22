@@ -47,6 +47,7 @@ Share shopping lists, shop offline, and sync changes in real time when online. U
 #### Features
 
 - **Shared lists** – Share lists with other users. Changes sync in real time via Server-Sent Events.
+- **Home Assistant access** – Manage shopping list grants and keys in Settings. See the [setup guide and API contract](docs/HOME_ASSISTANT.md) for availability and permissions.
 - **Offline-first** – Add, check off, edit, and delete items without internet. Changes sync automatically when back online.
 - **Checklists** – Create shared checklists with sections, entry notes, and one-time reminders. See your progress as you check off tasks.
 - **Barcode scanning** – Scan product barcodes with your camera to add items directly to your list (iOS and Android). Uses the native [BarcodeDetector API](https://developer.mozilla.org/en-US/docs/Web/API/BarcodeDetector) where available (Chrome/Android) with [ZBar WASM](https://github.com/undecaf/zbar-wasm) as a fallback for iOS and Firefox. Product names are looked up via [Open Food Facts](https://world.openfoodfacts.org/), [Open Products Facts](https://world.openproductsfacts.org/), and [Open Beauty Facts](https://world.openbeautyfacts.org/) — open, community-maintained product databases covering food, household, and personal care items. No API key required. Lookups are routed through your server (user IPs are not exposed) and cached persistently in SQLite. An offline indicator is shown in the scanner when there is no internet connection.

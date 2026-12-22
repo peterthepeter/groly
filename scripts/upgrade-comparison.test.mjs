@@ -134,6 +134,7 @@ test('verifies checklist defaults, recipe favorite categories, and image access 
 			{ image_url: '/uploads/stock.png', user_id: 'de' }
 		]);
 		for (const [sql, undo, message] of [
+			["INSERT INTO ha_connections (id,owner_id,digest) VALUES ('unexpected','de','fixture')", 'DELETE FROM ha_connections', /unexpected row count in ha_connections/],
 			["UPDATE lists SET kind='checklist'", "UPDATE lists SET kind='shopping'", /new columns contain unexpected data in lists/],
 			["INSERT INTO checklist_favorites VALUES ('de','Bread',1)", 'DELETE FROM checklist_favorites', /unexpected row count in checklist_favorites/],
 			["UPDATE recipe_categories SET name='Wrong' WHERE user_id='de'", "UPDATE recipe_categories SET name='Favoriten' WHERE user_id='de'", /unexpected contents in new table recipe_categories/],

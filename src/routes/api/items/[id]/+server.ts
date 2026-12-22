@@ -1,4 +1,5 @@
 
+import { integrationBase, recordDeletion } from '#lib/server/ha/conflicts';
 import type { RequestHandler } from './$types';
 import { authGuard } from '#lib/auth/middleware';
 import { db } from '#lib/db';
@@ -23,15 +24,17 @@ export const PUT: RequestHandler = async (event) => {
 	const { error, user } = authGuard(event);
 	if (error) return error;
 
+	const body = await event.request.json();
 	const writable = getWritableItem(event.params.id, user!.id);
 	if (!writable) return Response.json({ error: 'Nicht gefunden' }, { status: 404 });
 
 	const { item, list } = writable;
-	const body = await event.request.json();
 
 	// Konfliktprüfung: Item wurde server-seitig geändert seit letztem Client-Stand
 	if ((body.listId !== undefined && item.listId !== body.listId) ||
-		(body.clientUpdatedAt !== undefined && item.updatedAt > body.clientUpdatedAt)) {
+		(body.clientUpdatedAt !== undefined && item.updatedAt > body.clientUpdatedAt &&
+			!(list.kind === 'shopping' && body.listId === item.listId && Number.isSafeInteger(body.clientUpdatedAt) &&
+				body.clientUpdatedAt >= integrationBase(item)))) {
 		const reminder = list.kind === 'checklist' ? db.select().from(checklistReminders)
 			.where(and(eq(checklistReminders.itemId, item.id), eq(checklistReminders.userId, user!.id))).get() : undefined;
 		return Response.json({ error: 'Konflikt', current: { ...item, remindAt: reminder?.dueAt ?? null, reminderStatus: reminder?.status ?? null } }, { status: 409 });
@@ -120,6 +123,7 @@ export const DELETE: RequestHandler = async (event) => {
 	if (expectedListId !== null && expectedListId !== item.listId) return Response.json({ error: 'Item moved' }, { status: 409 });
 	const ts = now();
 	db.transaction(tx => {
+		recordDeletion(item);
 		tx.delete(items).where(eq(items.id, item.id)).run();
 		tx.update(lists).set({ updatedAt: ts }).where(eq(lists.id, item.listId)).run();
 	});

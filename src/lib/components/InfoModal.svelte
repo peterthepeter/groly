@@ -16,6 +16,7 @@
 			svg: `<rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>`,
 			items: [
 				{ title: t.settings_help_title, text: t.settings_help_description, link: { href: '/einstellungen', label: t.nav_settings } },
+				{ title: 'Home Assistant', text: t.ha_status_help + ' ' + t.ha_help, link: { href: '/einstellungen#integrations-title', label: t.ha_integrations } },
 				{ title: t.admin_page_title, text: t.admin_help_description },
 				{ title: t.icon_settings_title, text: t.icon_help, link: { href: '/einstellungen#app-icon', label: t.icon_settings_title } },
 				{
@@ -185,6 +186,7 @@
 			svg: `<rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>`,
 			items: [
 				{ title: t.settings_help_title, text: t.settings_help_description, link: { href: '/einstellungen', label: t.nav_settings } },
+				{ title: 'Home Assistant', text: t.ha_status_help + ' ' + t.ha_help, link: { href: '/einstellungen#integrations-title', label: t.ha_integrations } },
 				{ title: t.admin_page_title, text: t.admin_help_description },
 				{ title: t.icon_settings_title, text: t.icon_help, link: { href: '/einstellungen#app-icon', label: t.icon_settings_title } },
 				{

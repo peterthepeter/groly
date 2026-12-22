@@ -89,7 +89,11 @@ export async function snapshotUpgradeData(originalColumns = {}, databasePath = '
 			const keys = originalColumns[name];
 			tables[name].originalColumnsSha256 = hash(rows.map(row => JSON.stringify(Object.fromEntries(keys.map(key => [key, row[key]])))).sort().join('\n'));
 			tables[name].addedColumns = Object.fromEntries(columns.filter(column => !keys.includes(column.name)).map(({ name: column }) => [column,
-				rows.filter(row => column === 'kind' && name === 'lists' ? row[column] === 'shopping' : row[column] !== null).length
+				rows.filter(row => {
+					if (name === 'lists' && column === 'kind') return row[column] === 'shopping';
+					if (name === 'ha_grants' && column === 'grant_revision') return row[column] === 1;
+					return row[column] !== null;
+				}).length
 			]));
 		}
 	}

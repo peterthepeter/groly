@@ -1,0 +1,1 @@
+ALTER TABLE `ha_connections` ADD `last_confirmed_at` integer;

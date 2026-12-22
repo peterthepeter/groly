@@ -1,7 +1,8 @@
 <script lang="ts">
 	import PreferredDateTimeInput from '#lib/components/PreferredDateTimeInput.svelte';
 	import { tick } from 'svelte';
-	import { CalendarDays, Clock } from '@lucide/svelte';
+	import HomeAssistant from '#lib/components/HomeAssistant.svelte';
+	import { CalendarDays, ChevronRight, Clock, House, Plug } from '@lucide/svelte';
 	import { goto, snapshot } from '$app/navigation';
 	import { page } from '$app/state';
 	import * as publicEnv from '$app/env/public';
@@ -26,7 +27,8 @@
 	let { data } = $props();
 	const storedFormats = $derived(getStoredFormats(data.settings ?? {}));
 
-	let openedGroups = $state({ general: false, visibility: false, display: false, shopping: false, notifications: false, account: false });
+	let showHA = $state(false);
+	let openedGroups = $state({ integrations: false, general: false, visibility: false, display: false, shopping: false, notifications: false, account: false });
 	snapshot({
 		id: 'settings-groups',
 		capture: () => ({ ...openedGroups }),
@@ -39,7 +41,7 @@
 			'schnellzugriff': 'general', 'general-title': 'general',
 			'visibility-title': 'visibility', 'app-icon': 'display', 'display-title': 'display',
 			'kategorien-sortieren': 'shopping', 'shopping-lists-title': 'shopping',
-			'notifications-location-title': 'notifications', 'account-title': 'account'
+			'notifications-location-title': 'notifications', 'account-title': 'account', 'integrations-title': 'integrations'
 		};
 		const locationRequested = page.url.searchParams.get('expand') === 'location';
 		const group = locationRequested ? 'notifications' : anchors[target];
@@ -680,6 +682,19 @@
 			</div>
 		</SettingsGroup>
 
+		<SettingsGroup id="integrations" label={t.ha_integrations} bind:open={openedGroups.integrations}>
+			{#snippet icon()}<Plug size={18} strokeWidth={1.8} />{/snippet}
+			<div class="settings-surface">
+				<div class="settings-category-header">
+					<button type="button" class="settings-category-open" onclick={() => showHA = true}>
+						<House size={20} class="shrink-0 text-[var(--color-on-surface-variant)]" aria-hidden="true" />
+						<span class="settings-category-label">Home Assistant</span>
+						<span class="settings-category-affordance" aria-hidden="true"><ChevronRight size={16} /></span>
+					</button>
+				</div>
+			</div>
+		</SettingsGroup>
+
 		<SettingsGroup id="account" label={t.settings_group_account} bind:open={openedGroups.account}>
 			{#snippet icon()}<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg>{/snippet}
 			<div class="settings-surface">
@@ -985,6 +1000,9 @@
 
 <AppBottomNav activeTab="none" />
 
+{#if showHA && data.user}
+	{#key data.user.id}<HomeAssistant userId={data.user.id} onclose={() => showHA = false} />{/key}
+{/if}
 <HamburgerMenu bind:open={menuOpen} user={data.user} />
 
 
